@@ -43,6 +43,24 @@ async function run() {
       res.send(result);
     });
 
+    app.post("/jobs", async (req, res) => {
+      const jobs = req.body;
+      const query = {
+        title: jobs.title,
+        company: jobs.company,
+      };
+
+      const isExist = await jobsCollection.findOne(query);
+
+      if (isExist) {
+        return res.status(400).send({ message: "This job already exist" });
+      }
+
+      // console.log(req.body);
+      const result = await jobsCollection.insertOne(jobs);
+      res.send(result);
+    });
+
     // job application api
     app.get("/applications", async (req, res) => {
       const email = req.query?.email;
