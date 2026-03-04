@@ -32,8 +32,29 @@ async function run() {
 
     // jobs api
     app.get("/jobs", async (req, res) => {
-      const result = await jobsCollection.find().toArray();
+      const email = req.query?.email;
+      const query = {};
+      if (email) {
+        query.hr_email = email;
+      }
+      const result = await jobsCollection.find(query).toArray();
       res.send(result);
+    });
+
+    // for counting applicants
+
+    app.get("/jobs/applications", async (req, res) => {
+      const email = req.query.email;
+      const query = { hr_email: email };
+      const jobs = await jobsCollection.find(query).toArray();
+
+      for (let job of jobs) {
+        const applicationsQuery = { jobId: job._id.toString() };
+        const applicationCount =
+          await applicationsCollection.countDocuments(applicationsQuery);
+        job.applicationCount = applicationCount;
+      }
+      res.send(jobs);
     });
 
     app.get("/jobs/:id", async (req, res) => {
@@ -84,6 +105,16 @@ async function run() {
       res.send(result);
     });
 
+    app.get("/applications/job/:jobId", async (req, res) => {
+      const job_id = req.params.jobId;
+      const query = { jobId: job_id };
+      console.log(query);
+      const result = await applicationsCollection.find(query).toArray();
+      console.log(result);
+
+      res.send(result);
+    });
+
     app.post("/applications", async (req, res) => {
       const application = req.body;
       const query = {
@@ -103,6 +134,20 @@ async function run() {
 
       res.send(result);
       console.log(result);
+    });
+
+    app.patch("/applications/:id", async (req, res) => {
+      const id = req.params.id;
+      const filter = { _id: new ObjectId(id) };
+
+      const update = {
+        $set: {
+          status: req.body.status,
+        },
+      };
+      const result = await applicationsCollection.updateOne(filter, update);
+      // console.log(update);
+      res.send(result);
     });
 
     await client.db("admin").command({ ping: 1 });
