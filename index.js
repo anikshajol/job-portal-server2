@@ -2,12 +2,46 @@ const express = require("express");
 const app = express();
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const cors = require("cors");
+const cookieParser = require("cookie-parser");
+const jwt = require("jsonwebtoken");
 const port = process.env.PORT || 5000;
+const admin = require("firebase-admin");
 require("dotenv").config();
 
 //middleware
-app.use(cors());
+app.use(
+  cors({
+    origin: ["http://localhost:5173"],
+    credentials: true,
+  }),
+);
 app.use(express.json());
+app.use(cookieParser());
+
+// token verify;
+
+const verifyToken = (req, res, next) => {
+  const token = req?.cookies?.token;
+
+  if (!token) {
+    return res.status(401).send({ message: "Unauthorized access" });
+  }
+
+  jwt.verify(token, process.env.JWT_ACCESS_SECRET, (err, decoded) => {
+    if (err) {
+      return res.status(401).send({ message: "Unauthorized access" });
+    }
+    console.log(decoded);
+    req.decoded = decoded;
+    next();
+  });
+};
+
+var serviceAccount = require("path/to/serviceAccountKey.json");
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount),
+});
 
 // mongodb
 
@@ -30,9 +64,29 @@ async function run() {
       .db("jobPortal-2")
       .collection("application");
 
+    // jwt token related api
+
+    app.post("/jwt", async (req, res) => {
+      const { email } = req.body;
+      const user = { email };
+      const token = jwt.sign(user, process.env.JWT_ACCESS_SECRET, {
+        expiresIn: "1d",
+      });
+
+      res.cookie("token", token, {
+        httpOnly: true,
+        secure: false,
+        sameSite: "none",
+      });
+
+      res.send({ success: true });
+    });
+
     // jobs api
     app.get("/jobs", async (req, res) => {
       const email = req.query?.email;
+      // console.log("inside job api", req.cookies);
+
       const query = {};
       if (email) {
         query.hr_email = email;
@@ -43,9 +97,13 @@ async function run() {
 
     // for counting applicants
 
-    app.get("/jobs/applications", async (req, res) => {
+    app.get("/jobs/applications", verifyToken, async (req, res) => {
       const email = req.query.email;
       const query = { hr_email: email };
+      // console.log("inside job api", req.cookies);
+      if (email !== req.decoded.email) {
+        return res.status(403).send({ message: "Forbidden access" });
+      }
       const jobs = await jobsCollection.find(query).toArray();
 
       for (let job of jobs) {
@@ -85,21 +143,22 @@ async function run() {
     // job application api
     app.get("/applications", async (req, res) => {
       const email = req.query?.email;
+      console.log("inside application", req.cookies);
       const query = {
         email: email,
       };
       const result = await applicationsCollection.find(query).toArray();
-      console.log(result);
+      // console.log(result);
 
       for (const application of result) {
         const jobId = application.jobId;
         const jobQuery = { _id: new ObjectId(jobId) };
         const job = await jobsCollection.findOne(jobQuery);
-        console.log(job);
+        // console.log(job);
         application.title = job.title;
         application.company = job.company;
         application.logo = job.company_logo;
-        console.log(application);
+        // console.log(application);
       }
 
       res.send(result);
@@ -108,9 +167,9 @@ async function run() {
     app.get("/applications/job/:jobId", async (req, res) => {
       const job_id = req.params.jobId;
       const query = { jobId: job_id };
-      console.log(query);
+      // console.log(query);
       const result = await applicationsCollection.find(query).toArray();
-      console.log(result);
+      // console.log(result);
 
       res.send(result);
     });
@@ -133,7 +192,7 @@ async function run() {
       const result = await applicationsCollection.insertOne(application);
 
       res.send(result);
-      console.log(result);
+      // console.log(result);
     });
 
     app.patch("/applications/:id", async (req, res) => {
